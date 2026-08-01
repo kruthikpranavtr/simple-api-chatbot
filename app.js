@@ -141,49 +141,72 @@ async function sendMessage() {
   }
 }
 
-// Call Google Gemini REST API Endpoint
+// Call Google Gemini REST API Endpoint with automatic fallback
 async function callGeminiAPI(modelName) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-  
-  // Format payload
-  const requestBody = {
-    contents: chatHistory
-  };
+  const fallbackModels = [modelName, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash-latest'];
+  // Remove duplicates while preserving order
+  const modelsToTry = [...new Set(fallbackModels)];
 
-  // Add system instruction if specified
-  if (systemPrompt.trim()) {
-    requestBody.systemInstruction = {
-      parts: [{ text: systemPrompt.trim() }]
-    };
-  }
+  let lastError = null;
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(requestBody)
-  });
-
-  if (!response.ok) {
-    let errorMsg = `HTTP Error ${response.status}: ${response.statusText}`;
-    try {
-      const errData = await response.json();
-      if (errData.error && errData.error.message) {
-        errorMsg = errData.error.message;
-      }
-    } catch (e) {}
+  for (const currentModel of modelsToTry) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
     
-    if (response.status === 400 && errorMsg.toLowerCase().includes('key')) {
-      errorMsg = 'Invalid API Key. Please verify your key in Settings.';
-    } else if (response.status === 429) {
-      errorMsg = 'Rate limit exceeded. Please wait a few seconds before trying again.';
+    // Format payload
+    const requestBody = {
+      contents: chatHistory
+    };
+
+    // Add system instruction if specified
+    if (systemPrompt.trim()) {
+      requestBody.systemInstruction = {
+        parts: [{ text: systemPrompt.trim() }]
+      };
     }
 
-    throw new Error(errorMsg);
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(requestBody)
+      });
+
+      if (response.ok) {
+        return await response.json();
+      }
+
+      let errorMsg = `HTTP Error ${response.status}: ${response.statusText}`;
+      try {
+        const errData = await response.json();
+        if (errData.error && errData.error.message) {
+          errorMsg = errData.error.message;
+        }
+      } catch (e) {}
+
+      if (response.status === 400 && errorMsg.toLowerCase().includes('key')) {
+        throw new Error('Invalid API Key. Please verify your key in Settings.');
+      } else if (response.status === 429) {
+        throw new Error('Rate limit exceeded. Please wait a few seconds before trying again.');
+      }
+
+      // If model not found, loop to next fallback model
+      if (errorMsg.includes('not found') || response.status === 404) {
+        lastError = new Error(errorMsg);
+        continue;
+      }
+
+      throw new Error(errorMsg);
+    } catch (err) {
+      if (err.message.includes('Invalid API Key') || err.message.includes('Rate limit')) {
+        throw err;
+      }
+      lastError = err;
+    }
   }
 
-  return await response.json();
+  throw lastError || new Error('Failed to connect to Gemini API models.');
 }
 
 // Render User or AI Message Element
@@ -416,26 +439,39 @@ async function testApiKeyConnection() {
 
   showModalAlert('Testing API key connection...', 'success');
 
-  const selectedModel = modelSelect.value || 'gemini-1.5-flash';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${encodeURIComponent(testKey)}`;
+  const modelsToTest = [modelSelect.value || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash-latest'];
+  const uniqueModels = [...new Set(modelsToTest)];
 
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: 'Hello' }] }]
-      })
-    });
+  let success = false;
+  let lastErrMsg = '';
 
-    if (res.ok) {
-      showModalAlert('Connection successful! API key is active and working.', 'success');
-    } else {
-      const err = await res.json().catch(() => ({}));
-      const msg = err.error?.message || `API test failed (HTTP ${res.status})`;
-      showModalAlert(`Error: ${msg}`, 'error');
+  for (const model of uniqueModels) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(testKey)}`;
+
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: 'Hello' }] }]
+        })
+      });
+
+      if (res.ok) {
+        showModalAlert(`Connection successful! Connected to ${model}.`, 'success');
+        success = true;
+        break;
+      } else {
+        const err = await res.json().catch(() => ({}));
+        lastErrMsg = err.error?.message || `HTTP ${res.status}`;
+        if (lastErrMsg.includes('not found')) continue;
+      }
+    } catch (err) {
+      lastErrMsg = err.message;
     }
-  } catch (err) {
-    showModalAlert(`Network Error: ${err.message}`, 'error');
+  }
+
+  if (!success) {
+    showModalAlert(`Error: ${lastErrMsg}`, 'error');
   }
 }
