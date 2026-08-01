@@ -1,0 +1,66 @@
+# ⚡ Nexus AI - Simple API Key Powered Chatbot
+
+Nexus AI is a sleek, responsive, modern AI Chatbot web application powered by the **Google Gemini API**. Built with lightweight HTML5, CSS3, and JavaScript (ES Modules), it features glassmorphism aesthetics, real-time response rendering, syntax-highlighted code blocks, custom system prompt instructions, and client-side local storage API key management.
+
+---
+
+## ✨ Key Features
+
+- 🔑 **Secure Local Key Management**: Enter your Google Gemini API Key in the settings modal. Saved securely in browser `localStorage` (never sent to any intermediate server).
+- 🧠 **Multi-Model Selector**: Dynamically switch between `Gemini 2.5 Flash`, `Gemini 1.5 Flash`, and `Gemini 1.5 Pro`.
+- 🎭 **Custom System Prompt / Persona**: Define custom AI instructions (e.g., Code Tutor, Technical Writer, Interview Coach).
+- 💬 **Interactive Chat Interface**:
+  - Starter prompt cards for instant testing.
+  - Multi-line textarea auto-resizing with keyboard shortcuts (`Enter` to send, `Shift+Enter` for newline).
+  - Clean markdown rendering (bold, lists, headings).
+  - Code block formatting with single-click **Copy Code** button.
+- 💾 **Chat Management**:
+  - Export chat transcript as a structured `.json` file.
+  - One-click clear conversation history.
+- 🔌 **Built-in API Key Tester**: Test connection directly from the modal UI before starting a chat session.
+
+---
+
+## 🚀 Quick Start (Running Locally)
+
+Since Nexus AI is built with clean Vanilla web technologies, no heavy setup or `npm install` is required!
+
+### Option 1: Direct File Opening
+Double click `index.html` in your file explorer to open directly in Chrome, Edge, Safari, or Firefox.
+
+### Option 2: Using Node / npx serve
+```bash
+# Serve current directory on a local HTTP port
+npx serve .
+```
+Then open `http://localhost:3000` in your browser.
+
+---
+
+## 🔑 How to get a Free Gemini API Key
+
+1. Visit [Google AI Studio](https://aistudio.google.com/app/apikey).
+2. Sign in with your Google account.
+3. Click **Create API Key**.
+4. Copy your key (starts with `AIzaSy...`).
+5. Open Nexus AI, click **Set API Key**, paste your key, and click **Save Settings**.
+
+---
+
+## 📁 Project Structure
+
+```
+simple-api-chatbot/
+├── index.html            # Main UI HTML layout & modals
+├── style.css             # Design system, HSL theme tokens & glassmorphism
+├── app.js                # Core app logic, REST API fetcher & markdown parser
+├── README.md             # Documentation & quick start guide
+├── PRESENTATION_GUIDE.md # 3-minute explanation cheat sheet for session
+└── .gitignore            # Excluded files for git
+```
+
+---
+
+## 🎤 Presentation Notes for Today's Session
+
+If you are selected to present this project today, open [`PRESENTATION_GUIDE.md`](./PRESENTATION_GUIDE.md) for a ready-to-use 3-minute presentation script, architectural diagram, and live demo steps!
