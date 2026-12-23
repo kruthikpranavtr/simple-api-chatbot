@@ -11,6 +11,7 @@ Nexus AI is a sleek, responsive, modern AI Chatbot web application powered by th
 
 - 🔑 **Secure Local Key Management**: Enter your Google Gemini API Key in the settings modal. Saved in browser `localStorage` and sent only to Google's API.
 - 🧠 **Multi-Model Selector**: Switch between `Gemini 3.8 Flash`, `3.6 Flash`, `3.5 Flash-Lite` and `3.1 Pro (Preview)`.
+- 🌐 **Live Web Answers**: Current facts are looked up with Google Search and shown with source links. If search is not available, the answer says so.
 - 🎭 **Custom System Prompt / Persona**: Define custom AI instructions (e.g., Code Tutor, Technical Writer, Interview Coach).
 - 💬 **Interactive Chat Interface**:
   - Starter prompt cards for instant testing.

@@ -146,6 +146,7 @@ async function sendMessage() {
 
     // Update AI Bubble with parsed HTML
     updateMessageUI(aiMessageId, responseText);
+    appendSourcesUI(aiMessageId, apiResponse);
   } catch (error) {
     if (thisChat !== chatId) return;
     console.error('Gemini API Error:', error);
@@ -165,6 +166,25 @@ function readReply(data) {
   return (data.candidates?.[0]?.content?.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join('');
 }
 
+// Answers about today need today's date and a live search, because the model's own knowledge is older
+function liveRules(canSearch) {
+  const now = new Date().toString();
+  return canSearch
+    ? `Now it is ${now}. Your training data is older than this. For anything that can change (leaders and office holders, elections, news, prices, sports, weather, versions, laws), use Google Search before answering, never memory. Prefer official and recent pages. If sources disagree, say so.`
+    : `Now it is ${now}. Google Search is not available for this answer. If the question is about something that can change, say that you could not check it live and it may be out of date.`;
+}
+
+// Web pages that Gemini used, plus the search suggestions that Google asks apps to show
+function readSources(data) {
+  const meta = data.candidates?.[0]?.groundingMetadata;
+  const links = new Map();
+  for (const chunk of meta?.groundingChunks || []) {
+    const { uri, title } = chunk.web || {};
+    if (/^https?:\/\//i.test(uri || '') && links.size < 6) links.set(uri, title || new URL(uri).hostname);
+  }
+  return { links: [...links], searchHtml: meta?.searchEntryPoint?.renderedContent || '' };
+}
+
 function postToGemini(model, key, body) {
   // The key goes in a header, not in the address, so it does not end up in logs
   return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -181,25 +201,23 @@ async function callGeminiAPI(modelName) {
   const modelsToTry = [...new Set(fallbackModels)];
 
   let lastError = null;
+  // Every model with Google Search first; without it only when search fails everywhere
+  const attempts = [true, false].flatMap((live) => modelsToTry.map((model) => ({ model, live })));
 
-  for (const currentModel of modelsToTry) {
-    // Format payload
+  for (const { model: currentModel, live } of attempts) {
     const requestBody = {
-      contents: chatHistory
+      contents: chatHistory,
+      systemInstruction: { parts: [{ text: `${systemPrompt.trim()}\n\n${liveRules(live)}`.trim() }] },
+      ...(live ? { tools: [{ google_search: {} }] } : {})
     };
-
-    // Add system instruction if specified
-    if (systemPrompt.trim()) {
-      requestBody.systemInstruction = {
-        parts: [{ text: systemPrompt.trim() }]
-      };
-    }
 
     try {
       const response = await postToGemini(currentModel, apiKey, requestBody);
 
       if (response.ok) {
-        return await response.json();
+        const data = await response.json();
+        if (!readReply(data)) { lastError = new Error('The model sent an empty reply. Please try again or change the question.'); continue; }
+        return { ...data, live };
       }
 
       let errorMsg = `HTTP Error ${response.status}: ${response.statusText}`;
@@ -215,7 +233,9 @@ async function callGeminiAPI(modelName) {
       if (response.status === 400 && errorMsg.toLowerCase().includes('key')) {
         throw new Error('Invalid API Key. Please verify your key in Settings.');
       } else if (response.status === 429) {
-        throw new Error('Rate limit exceeded. Please wait a few seconds before trying again.');
+        // Search can have its own limit, so an answer without it may still work
+        lastError = new Error('Rate limit exceeded. Please wait a few seconds before trying again.');
+        continue;
       }
 
       // If model not found, loop to next fallback model
@@ -226,7 +246,7 @@ async function callGeminiAPI(modelName) {
 
       throw new Error(errorMsg);
     } catch (err) {
-      if (err.message.includes('Invalid API Key') || err.message.includes('Rate limit')) {
+      if (err.message.includes('Invalid API Key')) {
         throw err;
       }
       lastError = err;
@@ -294,6 +314,37 @@ function updateMessageUI(id, rawContent, isError = false) {
   timeEl.className = 'message-time';
   timeEl.textContent = timeStr;
   element.querySelector('.message-content-wrapper').appendChild(timeEl);
+}
+
+// Show where the answer came from, or say that it was not checked on the web
+function appendSourcesUI(id, data) {
+  const bubble = document.getElementById(id)?.querySelector('.message-bubble');
+  if (!bubble) return;
+  const { links, searchHtml } = readSources(data);
+  const box = document.createElement('div');
+  box.className = 'answer-sources';
+  if (!data.live) {
+    box.textContent = 'Not checked on the web. Facts that change may be out of date.';
+  } else if (links.length) {
+    box.append('Sources: ');
+    for (const [url, title] of links) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.textContent = title;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      box.append(a, ' ');
+    }
+  }
+  if (box.childNodes.length) bubble.appendChild(box);
+  if (searchHtml) {
+    const frame = document.createElement('iframe');
+    frame.title = 'Google Search suggestions';
+    frame.className = 'search-suggestions';
+    frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox'); // no scripts, no access to the saved key
+    frame.srcdoc = `<base target="_blank">${searchHtml}`;
+    bubble.appendChild(frame);
+  }
 }
 
 // Copy Code Snippet Helper
