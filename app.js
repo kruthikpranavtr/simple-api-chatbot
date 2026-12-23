@@ -1,3 +1,4 @@
+/* global Site, Builder, buildSitePreview */
 // Functions here are called from index.html event handlers, which the linter cannot see.
 // deno-lint-ignore-file no-unused-vars
 /**
@@ -135,7 +136,7 @@ async function sendMessage() {
     
     // Parse response content
     if (thisChat !== chatId) return;
-    const responseText = readReply(apiResponse);
+    const responseText = apiResponse.fullText;
     if (!responseText) throw new Error('The model sent an empty reply. Please try again or change the question.');
 
     // Save response to history
@@ -146,7 +147,13 @@ async function sendMessage() {
 
     // Update AI Bubble with parsed HTML
     updateMessageUI(aiMessageId, responseText);
-    appendSourcesUI(aiMessageId, apiResponse);
+    if (!apiResponse.building) appendSourcesUI(aiMessageId, apiResponse);
+    const site = Site.readSite(responseText);
+    if (site.length) {
+      const row = document.getElementById(aiMessageId);
+      row.classList.add('has-site');
+      row.querySelector('.message-bubble').prepend(buildSitePreview(site, true));
+    }
   } catch (error) {
     if (thisChat !== chatId) return;
     console.error('Gemini API Error:', error);
@@ -164,6 +171,21 @@ async function sendMessage() {
 // A reply can come in several parts; "thought" parts are not for the user
 function readReply(data) {
   return (data.candidates?.[0]?.content?.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join('');
+}
+
+// A long website can need more than one answer: ask for the rest when the length limit was reached
+async function readWholeReply(model, body, data) {
+  let text = readReply(data);
+  for (let part = 1; part < 4 && data.candidates?.[0]?.finishReason === 'MAX_TOKENS'; part++) {
+    const response = await postToGemini(model, apiKey, {
+      ...body,
+      contents: [...body.contents, { role: 'model', parts: [{ text }] }, { role: 'user', parts: [{ text: Builder.CONTINUE }] }]
+    });
+    if (!response.ok) break;
+    data = await response.json();
+    text += readReply(data).replace(/^\s*```[^\n`]*\n/, '');
+  }
+  return text;
 }
 
 // Answers about today need today's date and a live search, because the model's own knowledge is older
@@ -196,18 +218,22 @@ function postToGemini(model, key, body) {
 
 // Call Google Gemini REST API Endpoint with automatic fallback
 async function callGeminiAPI(modelName) {
+  const lastAnswer = chatHistory.findLast((turn) => turn.role === 'model')?.parts[0].text;
+  const building = Builder.isBuildRequest(chatHistory.at(-1).parts[0].text, lastAnswer);
   const fallbackModels = [modelName, ...FALLBACK_MODELS];
   // Remove duplicates while preserving order
   const modelsToTry = [...new Set(fallbackModels)];
 
   let lastError = null;
-  // Every model with Google Search first; without it only when search fails everywhere
-  const attempts = [true, false].flatMap((live) => modelsToTry.map((model) => ({ model, live })));
+  // Every model with Google Search first; without it only when search fails everywhere.
+  // Building a page needs no search.
+  const attempts = (building ? [false] : [true, false]).flatMap((live) => modelsToTry.map((model) => ({ model, live })));
 
   for (const { model: currentModel, live } of attempts) {
     const requestBody = {
       contents: chatHistory,
-      systemInstruction: { parts: [{ text: `${systemPrompt.trim()}\n\n${liveRules(live)}`.trim() }] },
+      systemInstruction: { parts: [{ text: `${systemPrompt.trim()}\n\n${Builder.CODE_RULES}\n\n${building ? Builder.BUILD_RULES : liveRules(live)}`.trim() }] },
+      generationConfig: { maxOutputTokens: 65536 },
       ...(live ? { tools: [{ google_search: {} }] } : {})
     };
 
@@ -217,7 +243,7 @@ async function callGeminiAPI(modelName) {
       if (response.ok) {
         const data = await response.json();
         if (!readReply(data)) { lastError = new Error('The model sent an empty reply. Please try again or change the question.'); continue; }
-        return { ...data, live };
+        return { ...data, live, building, fullText: await readWholeReply(currentModel, requestBody, data) };
       }
 
       let errorMsg = `HTTP Error ${response.status}: ${response.statusText}`;
@@ -350,7 +376,7 @@ function appendSourcesUI(id, data) {
 // Copy Code Snippet Helper
 function copyCode(btn) {
   const pre = btn.closest('pre');
-  const code = pre.querySelector('code').innerText;
+  const code = pre.querySelector('code').textContent; // also when the code is folded
 
   navigator.clipboard.writeText(code).then(() => {
     btn.innerHTML = '<i class="fa-solid fa-check"></i> Copied!';

@@ -33,16 +33,18 @@ function parseMarkdown(text) {
     list = null;
   };
   const endCode = () => {
+    const body = `<code>${escapeHTML(code.lines.join('\n'))}</code>`;
     out.push(
-      `<pre><div class="code-header"><span><i class="fa-solid fa-code"></i> ${escapeHTML(code.lang || 'code')}</span>` +
+      `<pre><div class="code-header"><span><i class="fa-solid fa-code"></i> ${escapeHTML(code.name || code.lang || 'code')}</span>` +
         `<button class="btn-copy-code" onclick="copyCode(this)"><i class="fa-regular fa-copy"></i> Copy</button></div>` +
-        `<code>${escapeHTML(code.lines.join('\n'))}</code></pre>`,
+        // Long files start closed, so the answer stays readable
+        (code.lines.length > 60 ? `<details class="long-code"><summary>Show ${code.lines.length} lines</summary>${body}</details>` : body) + '</pre>',
     );
     code = null;
   };
 
   for (const line of String(text).replaceAll('\u0000', '').split(/\r?\n/)) {
-    const fence = line.match(/^\s*```\s*([\w+#.-]*)/);
+    const fence = line.match(/^\s*```\s*([\w+#.-]*)[ \t]*([\w./-]*)/);
     if (code) {
       if (fence) endCode();
       else code.lines.push(line);
@@ -51,7 +53,7 @@ function parseMarkdown(text) {
     if (fence) {
       endParagraph();
       endList();
-      code = { lang: fence[1], lines: [] };
+      code = { lang: fence[1], name: fence[2], lines: [] };
       continue;
     }
     const heading = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*$/);

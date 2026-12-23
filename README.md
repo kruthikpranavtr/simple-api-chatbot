@@ -7,6 +7,8 @@ Nexus AI is a sleek, responsive, modern AI Chatbot web application powered by th
 
 ---
 
+**Builds websites:** ask "build a website for..." and it writes the files, shows them in a live preview and gives a download. Ask for changes in the chat.
+
 ## ✨ Key Features
 
 - 🔑 **Secure Local Key Management**: Enter your Google Gemini API Key in the settings modal. Saved in browser `localStorage` and sent only to Google's API.

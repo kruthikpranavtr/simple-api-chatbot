@@ -901,3 +901,19 @@ body {
 
 /* The moving background shapes must not make the page wider than the screen */
 html, body { overflow: hidden; overflow: clip; }
+
+/* Website preview in the transcript */
+.site-preview { margin: 0 0 12px; border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden; background: #020617; }
+.site-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
+.site-bar button, .site-bar select, .site-problem button { min-height: 40px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: 6px; background: rgba(15, 23, 42, 0.95); color: var(--text-main); font: 600 0.85rem var(--font-primary); cursor: pointer; }
+.site-bar button:hover, .site-problem button:hover { border-color: #5ee0e6; }
+.site-bar .site-main { background: #5ee0e6; color: #020617; }
+.site-problem { padding: 8px 12px; background: #4c0519; color: #ffe4e6; font-size: 0.85rem; overflow-wrap: anywhere; }
+.site-problem button { margin-left: 8px; }
+.site-preview iframe { display: block; width: 100%; height: 60vh; border: 0; background: #fff; }
+.site-full { position: fixed; inset: 0; z-index: 10000; margin: 0; border-radius: 0; display: flex; flex-direction: column; }
+.site-full iframe { flex: 1; height: auto; }
+.message-row.has-site .message-content-wrapper { max-width: 100%; flex: 1; min-width: 0; }
+details.long-code summary { padding: 10px 14px; cursor: pointer; }
+.code-actions { display: flex; gap: 6px; }
+@media (max-width: 520px) { .message-row.has-site .avatar { display: none; } }
