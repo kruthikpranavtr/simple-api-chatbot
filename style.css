@@ -21,7 +21,7 @@
   --primary-600: #46cae5;
   --accent-purple: #9c5cf6;
   --accent-cyan: #0639d4;
-  --accent-emerald: #103ab9;
+  --accent-emerald: #63d9f1;
   --accent-rose: #f43f5e;
 
   --gradient-brand: linear-gradient(135deg, #63d9f1 0%, #9855f7 50%, #8c48ec 100%);
@@ -30,7 +30,7 @@
   /* Text Colors */
   --text-main: #f3f4f6;
   --text-muted: #9ca3af;
-  --text-dim: #6b7280;
+  --text-dim: #9aa3af;
 
   /* Geometry & Shadows */
   --radius-sm: 8px;
@@ -452,7 +452,7 @@ body {
 
 .message-row.user .message-bubble {
   background: var(--primary-600);
-  color: #fff;
+  color: #06222a;
   border-top-right-radius: 4px;
 }
 
@@ -715,7 +715,7 @@ body {
 }
 
 .modal-desc code {
-  color: var(--accent-cyan);
+  color: var(--primary-500);
 }
 
 .form-group {
@@ -870,4 +870,26 @@ body {
   .message-content-wrapper {
     max-width: 90%;
   }
+}
+
+/* Formatted replies */
+.message-bubble > :first-child { margin-top: 0; }
+.message-bubble > :last-child { margin-bottom: 0; }
+.message-bubble p, .message-bubble ul, .message-bubble ol { margin: 0 0 10px; }
+.message-bubble ul, .message-bubble ol { padding-left: 22px; }
+.message-bubble h3, .message-bubble h4, .message-bubble h5, .message-bubble h6 { margin: 14px 0 6px; font-size: 15.5px; }
+.message-bubble a { color: inherit; }
+.starter-card:focus-visible, button:focus-visible, select:focus-visible { outline: 2px solid var(--primary-500); outline-offset: 2px; }
+.modal-footer { flex-wrap: wrap; }
+.modal-card { max-height: 94vh; overflow-y: auto; }
+
+@media (max-width: 768px) {
+  body { padding: 0; }
+  .app-container { height: 100dvh; }
+  .app-header { flex-wrap: wrap; gap: 10px; padding: 12px 14px; height: auto; flex-shrink: 0; }
+  .header-controls { width: 100%; gap: 8px; }
+  .select-wrapper { flex: 1; min-width: 0; }
+  .custom-select { width: 100%; text-overflow: ellipsis; }
+  .key-status-badge { white-space: nowrap; padding: 6px 10px; }
+  .shortcut-tip { display: none; }
 }

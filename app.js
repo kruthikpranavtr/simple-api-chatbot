@@ -10,6 +10,10 @@ let apiKey = localStorage.getItem('nexus_gemini_api_key') || '';
 let systemPrompt = localStorage.getItem('nexus_gemini_system_prompt') || '';
 let chatHistory = []; // Stores standard Gemini role/parts objects
 let isGenerating = false;
+let chatId = 0; // Changes when the chat is cleared, so a late reply is not added to a new chat
+
+// Models tried in order if the selected one is not available for this key
+const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
 
 // DOM Elements
 const chatMain = document.getElementById('chatMain');
@@ -78,6 +82,13 @@ function sendStarterPrompt(promptText) {
   sendMessage();
 }
 
+function activateCard(event) {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    event.currentTarget.click();
+  }
+}
+
 // Main Send Message Function
 async function sendMessage() {
   const text = userInput.value.trim();
@@ -98,8 +109,9 @@ async function sendMessage() {
   // Reset input state
   userInput.value = '';
   userInput.style.height = 'auto';
-  checkInputState();
   isGenerating = true;
+  checkInputState();
+  const thisChat = chatId;
 
   // Render User Message UI
   const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -116,14 +128,15 @@ async function sendMessage() {
   appendLoadingBubbleUI(aiMessageId);
   scrollToBottom();
 
-  const selectedModel = modelSelect.value || 'gemini-1.5-flash';
+  const selectedModel = modelSelect.value || FALLBACK_MODELS[0];
 
   try {
     const apiResponse = await callGeminiAPI(selectedModel);
     
     // Parse response content
-    const responseText = apiResponse.candidates?.[0]?.content?.parts?.[0]?.text 
-      || 'I received an empty response. Please check your prompt or try again.';
+    if (thisChat !== chatId) return;
+    const responseText = readReply(apiResponse);
+    if (!responseText) throw new Error('The model sent an empty reply. Please try again or change the question.');
 
     // Save response to history
     chatHistory.push({
@@ -134,7 +147,11 @@ async function sendMessage() {
     // Update AI Bubble with parsed HTML
     updateMessageUI(aiMessageId, responseText);
   } catch (error) {
+    if (thisChat !== chatId) return;
     console.error('Gemini API Error:', error);
+    // Take the unanswered question back out, so it is not sent twice, and let the user resend it
+    chatHistory.pop();
+    if (!userInput.value) userInput.value = text;
     updateMessageUI(aiMessageId, `⚠️ **Error:** ${error.message || 'Failed to fetch response from Gemini API.'}`, true);
   } finally {
     isGenerating = false;
@@ -143,17 +160,29 @@ async function sendMessage() {
   }
 }
 
+// A reply can come in several parts; "thought" parts are not for the user
+function readReply(data) {
+  return (data.candidates?.[0]?.content?.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join('');
+}
+
+function postToGemini(model, key, body) {
+  // The key goes in a header, not in the address, so it does not end up in logs
+  return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key.trim() },
+    body: JSON.stringify(body)
+  });
+}
+
 // Call Google Gemini REST API Endpoint with automatic fallback
 async function callGeminiAPI(modelName) {
-  const fallbackModels = [modelName, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash-latest'];
+  const fallbackModels = [modelName, ...FALLBACK_MODELS];
   // Remove duplicates while preserving order
   const modelsToTry = [...new Set(fallbackModels)];
 
   let lastError = null;
 
   for (const currentModel of modelsToTry) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-    
     // Format payload
     const requestBody = {
       contents: chatHistory
@@ -167,13 +196,7 @@ async function callGeminiAPI(modelName) {
     }
 
     try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(requestBody)
-      });
+      const response = await postToGemini(currentModel, apiKey, requestBody);
 
       if (response.ok) {
         return await response.json();
@@ -218,7 +241,7 @@ function appendMessageUI(role, rawContent, timeStr) {
   const row = document.createElement('div');
   row.className = `message-row ${role}`;
   
-  const icon = role === 'user' ? '<i class="fa-regular fa-user"></i>' : '<i class="fa-solid fa-sparkles"></i>';
+  const icon = role === 'user' ? '<i class="fa-regular fa-user"></i>' : '<i class="fa-solid fa-wand-magic-sparkles"></i>';
   const parsedContent = role === 'user' ? escapeHTML(rawContent).replace(/\n/g, '<br>') : parseMarkdown(rawContent);
 
   row.innerHTML = `
@@ -239,7 +262,7 @@ function appendLoadingBubbleUI(id) {
   row.id = id;
 
   row.innerHTML = `
-    <div class="avatar"><i class="fa-solid fa-sparkles"></i></div>
+    <div class="avatar"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
     <div class="message-content-wrapper">
       <div class="message-bubble">
         <div class="typing-dots">
@@ -273,62 +296,6 @@ function updateMessageUI(id, rawContent, isError = false) {
   element.querySelector('.message-content-wrapper').appendChild(timeEl);
 }
 
-// Light Weight Markdown & Code Formatter
-function parseMarkdown(text) {
-  if (!text) return '';
-
-  let html = text;
-
-  // Code blocks ```lang ... ```
-  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (match, lang, code) => {
-    const cleanLang = lang || 'code';
-    const escapedCode = escapeHTML(code.trim());
-    return `
-      <pre>
-        <div class="code-header">
-          <span><i class="fa-solid fa-code"></i> ${cleanLang}</span>
-          <button class="btn-copy-code" onclick="copyCode(this)">
-            <i class="fa-regular fa-copy"></i> Copy
-          </button>
-        </div>
-        <code>${escapedCode}</code>
-      </pre>
-    `;
-  });
-
-  // Inline code `...`
-  html = html.replace(/`([^`]+)`/g, (match, code) => `<code>${escapeHTML(code)}</code>`);
-
-  // Bold **text**
-  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-
-  // Italic *text*
-  html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-
-  // Unordered Lists (- or *)
-  html = html.replace(/^\s*[\-\*]\s+(.*)$/gm, '<li>$1</li>');
-  html = html.replace(/(<li>.*<\/li>)/s, '<ul>$1</ul>');
-
-  // New lines (outside of pre)
-  const parts = html.split(/(<pre>[\s\S]*?<\/pre>)/);
-  for (let i = 0; i < parts.length; i++) {
-    if (!parts[i].startsWith('<pre>')) {
-      parts[i] = parts[i].replace(/\n/g, '<br>');
-    }
-  }
-  
-  return parts.join('');
-}
-
-function escapeHTML(str) {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
-
 // Copy Code Snippet Helper
 function copyCode(btn) {
   const pre = btn.closest('pre');
@@ -352,6 +319,7 @@ function scrollToBottom() {
 function clearChat() {
   if (confirm('Are you sure you want to clear the conversation history?')) {
     chatHistory = [];
+    chatId++;
     messagesContainer.innerHTML = '';
     welcomeScreen.style.display = 'block';
   }
@@ -382,6 +350,15 @@ function exportChat() {
 function openKeyModal() {
   keyModal.classList.add('active');
   hideModalAlert();
+}
+
+// Remove the saved key, for example on a shared computer
+function removeApiKey() {
+  apiKey = '';
+  apiKeyInput.value = '';
+  localStorage.removeItem('nexus_gemini_api_key');
+  updateKeyStatusUI();
+  showModalAlert('API key removed from this browser.', 'success');
 }
 
 function closeKeyModal() {
@@ -433,6 +410,10 @@ function saveApiKey() {
   }, 1000);
 }
 
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeKeyModal();
+});
+
 // Test Connection Action in Modal
 async function testApiKeyConnection() {
   const testKey = apiKeyInput.value.trim();
@@ -443,23 +424,15 @@ async function testApiKeyConnection() {
 
   showModalAlert('Testing API key connection...', 'success');
 
-  const modelsToTest = [modelSelect.value || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash-latest'];
+  const modelsToTest = [modelSelect.value || FALLBACK_MODELS[0], ...FALLBACK_MODELS];
   const uniqueModels = [...new Set(modelsToTest)];
 
   let success = false;
   let lastErrMsg = '';
 
   for (const model of uniqueModels) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(testKey)}`;
-
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: 'Hello' }] }]
-        })
-      });
+      const res = await postToGemini(model, testKey, { contents: [{ role: 'user', parts: [{ text: 'Hello' }] }] });
 
       if (res.ok) {
         showModalAlert(`Connection successful! Connected to ${model}.`, 'success');
@@ -468,7 +441,7 @@ async function testApiKeyConnection() {
       } else {
         const err = await res.json().catch(() => ({}));
         lastErrMsg = err.error?.message || `HTTP ${res.status}`;
-        if (lastErrMsg.includes('not found')) continue;
+        if (res.status !== 404 && !lastErrMsg.includes('not found')) break;
       }
     } catch (err) {
       lastErrMsg = err.message;
