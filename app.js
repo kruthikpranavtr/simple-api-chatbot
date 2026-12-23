@@ -1,3 +1,5 @@
+// Functions here are called from index.html event handlers, which the linter cannot see.
+// deno-lint-ignore-file no-unused-vars
 /**
  * Nexus AI Chatbot - Client-side Logic
  * Powered by Google Gemini API
@@ -183,7 +185,9 @@ async function callGeminiAPI(modelName) {
         if (errData.error && errData.error.message) {
           errorMsg = errData.error.message;
         }
-      } catch (e) {}
+      } catch (_e) {
+        // ignore: keep the default value
+      }
 
       if (response.status === 400 && errorMsg.toLowerCase().includes('key')) {
         throw new Error('Invalid API Key. Please verify your key in Settings.');
