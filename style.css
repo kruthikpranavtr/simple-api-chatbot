@@ -8,24 +8,24 @@
 
   /* HSL Color System */
   --bg-dark: hsl(230, 25%, 8%);
-  --bg-surface: rgba(22, 27, 44, 0.75);
-  --bg-surface-hover: rgba(30, 37, 60, 0.85);
+  --bg-surface: rgba(22, 40, 44, 0.75);
+  --bg-surface-hover: rgba(30, 55, 60, 0.85);
   --bg-card: rgba(255, 255, 255, 0.04);
-  --bg-input: rgba(15, 18, 30, 0.8);
+  --bg-input: rgba(15, 27, 30, 0.8);
   
   --border-color: rgba(255, 255, 255, 0.08);
-  --border-highlight: rgba(99, 102, 241, 0.4);
+  --border-highlight: rgba(99, 217, 241, 0.4);
 
   /* Primary Gradients & Accents */
-  --primary-500: #6366f1;
-  --primary-600: #4f46e5;
-  --accent-purple: #8b5cf6;
-  --accent-cyan: #06b6d4;
-  --accent-emerald: #10b981;
+  --primary-500: #63d9f1;
+  --primary-600: #46cae5;
+  --accent-purple: #9c5cf6;
+  --accent-cyan: #0639d4;
+  --accent-emerald: #103ab9;
   --accent-rose: #f43f5e;
 
-  --gradient-brand: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);
-  --gradient-glow: radial-gradient(circle at center, rgba(99, 102, 241, 0.15) 0%, transparent 70%);
+  --gradient-brand: linear-gradient(135deg, #63d9f1 0%, #9855f7 50%, #8c48ec 100%);
+  --gradient-glow: radial-gradient(circle at center, rgba(99, 217, 241, 0.15) 0%, transparent 70%);
 
   /* Text Colors */
   --text-main: #f3f4f6;
@@ -38,7 +38,7 @@
   --radius-lg: 20px;
   --radius-full: 9999px;
   --shadow-lg: 0 20px 40px -15px rgba(0, 0, 0, 0.5);
-  --shadow-glow: 0 0 25px rgba(99, 102, 241, 0.25);
+  --shadow-glow: 0 0 25px rgba(99, 217, 241, 0.25);
 }
 
 /* Global Reset & Base */
@@ -130,7 +130,7 @@ body {
   align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid var(--border-color);
-  background: rgba(15, 18, 30, 0.4);
+  background: rgba(15, 27, 30, 0.4);
 }
 
 .brand {
@@ -189,9 +189,9 @@ body {
 }
 
 .key-status-badge.set {
-  background: rgba(16, 185, 129, 0.12);
+  background: rgba(16, 58, 185, 0.12);
   color: var(--accent-emerald);
-  border-color: rgba(16, 185, 129, 0.3);
+  border-color: rgba(16, 58, 185, 0.3);
 }
 
 .key-status-badge.missing {
@@ -248,7 +248,7 @@ body {
 }
 
 .custom-select option {
-  background: #111424;
+  background: #112124;
   color: #fff;
 }
 
@@ -309,12 +309,12 @@ body {
   gap: 6px;
   padding: 6px 14px;
   border-radius: var(--radius-full);
-  background: rgba(99, 102, 241, 0.12);
+  background: rgba(99, 217, 241, 0.12);
   color: var(--primary-500);
   font-size: 12px;
   font-weight: 600;
   margin-bottom: 16px;
-  border: 1px solid rgba(99, 102, 241, 0.2);
+  border: 1px solid rgba(99, 217, 241, 0.2);
 }
 
 .welcome-screen h2 {
@@ -353,14 +353,14 @@ body {
   background: rgba(255, 255, 255, 0.07);
   border-color: var(--border-highlight);
   transform: translateY(-2px);
-  box-shadow: 0 8px 20px -5px rgba(99, 102, 241, 0.2);
+  box-shadow: 0 8px 20px -5px rgba(99, 217, 241, 0.2);
 }
 
 .card-icon {
   width: 32px;
   height: 32px;
   border-radius: var(--radius-sm);
-  background: rgba(99, 102, 241, 0.15);
+  background: rgba(99, 217, 241, 0.15);
   color: var(--primary-500);
   display: flex;
   align-items: center;
@@ -420,14 +420,14 @@ body {
 }
 
 .message-row.user .avatar {
-  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+  background: linear-gradient(135deg, #3bd7f6, #1db9d8);
   color: #fff;
 }
 
 .message-row.ai .avatar {
   background: var(--gradient-brand);
   color: #fff;
-  box-shadow: 0 0 12px rgba(168, 85, 247, 0.3);
+  box-shadow: 0 0 12px rgba(152, 85, 247, 0.3);
 }
 
 .message-content-wrapper {
@@ -471,7 +471,7 @@ body {
 
 /* Code Snippet Styles inside Messages */
 .message-bubble pre {
-  background: rgba(10, 12, 20, 0.9);
+  background: rgba(10, 18, 20, 0.9);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   padding: 12px 14px;
@@ -551,7 +551,7 @@ body {
 .input-dock {
   padding: 16px 24px;
   border-top: 1px solid var(--border-color);
-  background: rgba(15, 18, 30, 0.6);
+  background: rgba(15, 27, 30, 0.6);
 }
 
 .input-wrapper {
@@ -567,7 +567,7 @@ body {
 
 .input-wrapper:focus-within {
   border-color: var(--primary-500);
-  box-shadow: 0 0 15px rgba(99, 102, 241, 0.2);
+  box-shadow: 0 0 15px rgba(99, 217, 241, 0.2);
 }
 
 .input-wrapper textarea {
@@ -612,7 +612,7 @@ body {
 
 .send-btn:not(:disabled):hover {
   transform: scale(1.05);
-  box-shadow: 0 0 15px rgba(168, 85, 247, 0.4);
+  box-shadow: 0 0 15px rgba(152, 85, 247, 0.4);
 }
 
 .input-footer-info {
@@ -654,7 +654,7 @@ body {
 }
 
 .modal-card {
-  background: #131726;
+  background: #132326;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   width: 90%;
@@ -795,9 +795,9 @@ body {
 }
 
 .modal-alert.success {
-  background: rgba(16, 185, 129, 0.15);
+  background: rgba(16, 58, 185, 0.15);
   color: var(--accent-emerald);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  border: 1px solid rgba(16, 58, 185, 0.3);
 }
 
 .modal-alert.error {
@@ -838,7 +838,7 @@ body {
 
 .btn-primary:hover {
   opacity: 0.9;
-  box-shadow: 0 0 15px rgba(168, 85, 247, 0.3);
+  box-shadow: 0 0 15px rgba(152, 85, 247, 0.3);
 }
 
 .btn-secondary {
