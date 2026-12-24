@@ -50,6 +50,16 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: git push origin HEAD:gh-pages
+      - run: |
+          git fetch -q origin gh-pages:gh-pages
+          git worktree add -q ../pages gh-pages
+          cd ../pages
+          git rm -rq --ignore-unmatch . ':!.github'
+          cp "$GITHUB_WORKSPACE"/{index.html,style.css,*.js} .
+          rm app_test.js
+          touch .nojekyll
+          git add -A
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git diff --cached --quiet || git commit -qm "Publish ${GITHUB_SHA::7}"
+          git push -q origin gh-pages
