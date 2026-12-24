@@ -917,3 +917,23 @@ html, body { overflow: hidden; overflow: clip; }
 details.long-code summary { padding: 10px 14px; cursor: pointer; }
 .code-actions { display: flex; gap: 6px; }
 @media (max-width: 520px) { .message-row.has-site .avatar { display: none; } }
+
+/* Message buttons, stop button and saved chats */
+.message-actions { display: flex; gap: 6px; margin-top: 4px; }
+.message-actions button { min-height: 36px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: none; color: var(--text-muted); font: 600 0.8rem var(--font-primary); cursor: pointer; }
+.message-actions button:hover { color: var(--text-main); border-color: var(--border-highlight); }
+.message-row.unanswered .message-bubble { border: 1px solid rgba(244, 63, 94, 0.4); background: rgba(244, 63, 94, 0.1); }
+.answer-cut { color: var(--text-muted); font-style: italic; }
+.send-btn.stop { background: var(--text-main); color: var(--bg-dark); }
+.chats-dialog { width: min(340px, 88vw); height: 100dvh; max-height: none; margin: 0; padding: 18px; border: 0; border-right: 1px solid var(--border-color); background: #101a1f; color: var(--text-main); }
+.chats-dialog[open] { display: flex; flex-direction: column; gap: 14px; }
+.chats-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.chats-head { display: flex; align-items: center; justify-content: space-between; }
+.chats-head h2 { font-size: 1.1rem; }
+.chats-dialog ul { flex: 1; overflow-y: auto; list-style: none; }
+.chats-dialog li { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.chat-open { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--bg-card); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.chat-open:hover { background: var(--bg-surface-hover); }
+.chat-open[aria-current] { border-color: var(--primary-500); }
+.chat-open span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; }
+.chat-open small, .chats-note, #noChats { color: var(--text-muted); font-size: 0.8rem; }

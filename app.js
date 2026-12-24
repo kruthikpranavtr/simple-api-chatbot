@@ -1,4 +1,4 @@
-/* global Site, Builder, buildSitePreview */
+/* global Site, Chats, Gemini, buildSitePreview, parseMarkdown, escapeHTML */
 // Functions here are called from index.html event handlers, which the linter cannot see.
 // deno-lint-ignore-file no-unused-vars
 /**
@@ -6,15 +6,28 @@
  * Powered by Google Gemini API
  */
 
-// Global State
-let apiKey = localStorage.getItem('nexus_gemini_api_key') || '';
-let systemPrompt = localStorage.getItem('nexus_gemini_system_prompt') || '';
-let chatHistory = []; // Stores standard Gemini role/parts objects
-let isGenerating = false;
-let chatId = 0; // Changes when the chat is cleared, so a late reply is not added to a new chat
+// Settings and the open chat
+let apiKey = readSetting('nexus_gemini_api_key');
+let systemPrompt = readSetting('nexus_gemini_system_prompt');
+let chat = Chats.create();
+let running = null; // { chat, abort } while an answer is being written
 
-// Models tried in order if the selected one is not available for this key
-const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+// Some browsers block storage; the chat then works until the page is closed
+function readSetting(name) {
+  try { return localStorage.getItem(name) || ''; } catch (_e) { return ''; }
+}
+function writeSetting(name, value) {
+  try {
+    if (value) localStorage.setItem(name, value);
+    else localStorage.removeItem(name);
+  } catch (_e) { /* storage is blocked */ }
+}
+function browserStorage() {
+  let storage = null;
+  try { storage = localStorage; } catch (_e) { /* storage is blocked */ }
+  return storage;
+}
+const saveChat = (item) => Chats.save(browserStorage(), item);
 
 // DOM Elements
 const chatMain = document.getElementById('chatMain');
@@ -26,7 +39,9 @@ const modelSelect = document.getElementById('modelSelect');
 const keyStatusBadge = document.getElementById('keyStatusBadge');
 const keyStatusText = document.getElementById('keyStatusText');
 
-// Modals
+// Dialogs
+const chatsDialog = document.getElementById('chatsDialog');
+const chatList = document.getElementById('chatList');
 const keyModal = document.getElementById('keyModal');
 const apiKeyInput = document.getElementById('apiKeyInput');
 const systemPromptInput = document.getElementById('systemPromptInput');
@@ -41,6 +56,11 @@ document.addEventListener('DOMContentLoaded', () => {
   if (systemPrompt) {
     systemPromptInput.value = systemPrompt;
   }
+  const model = readSetting('nexus_model');
+  if ([...modelSelect.options].some((o) => o.value === model)) modelSelect.value = model;
+  modelSelect.addEventListener('change', () => writeSetting('nexus_model', modelSelect.value));
+  const lastChat = Chats.load(browserStorage()).find((c) => c.id === readSetting('nexus_open_chat'));
+  if (lastChat) showChat(lastChat);
   checkInputState();
 });
 
@@ -57,8 +77,12 @@ function updateKeyStatusUI() {
 
 // Enable/Disable Send Button based on input & key
 function checkInputState() {
-  const text = userInput.value.trim();
-  sendBtn.disabled = !text || isGenerating;
+  // While an answer is being written, the send button stops it
+  sendBtn.disabled = !running && !userInput.value.trim();
+  sendBtn.classList.toggle('stop', Boolean(running));
+  sendBtn.title = running ? 'Stop the answer' : 'Send message';
+  sendBtn.setAttribute('aria-label', sendBtn.title);
+  sendBtn.innerHTML = `<i class="fa-solid ${running ? 'fa-stop' : 'fa-arrow-up'}"></i>`;
 }
 
 function autoResizeTextarea(textarea) {
@@ -70,9 +94,7 @@ function autoResizeTextarea(textarea) {
 function handleKeyDown(event) {
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
-    if (!sendBtn.disabled) {
-      sendMessage();
-    }
+    sendMessage();
   }
 }
 
@@ -90,266 +112,183 @@ function activateCard(event) {
   }
 }
 
-// Main Send Message Function
-async function sendMessage() {
+function sendOrStop() {
+  if (running) running.abort.abort();
+  else sendMessage();
+}
+
+function sendMessage() {
   const text = userInput.value.trim();
-  if (!text || isGenerating) return;
+  if (!text || running) return;
+  if (!needKey()) return;
 
-  // Check if API key is missing
-  if (!apiKey) {
-    openKeyModal();
-    showModalAlert('Please enter a valid Gemini API Key to start chatting.', 'error');
-    return;
-  }
-
-  // Hide welcome hero on first message
-  if (welcomeScreen.style.display !== 'none') {
-    welcomeScreen.style.display = 'none';
-  }
-
-  // Reset input state
   userInput.value = '';
   userInput.style.height = 'auto';
-  isGenerating = true;
+  const turn = { role: 'user', text, time: Date.now() };
+  if (!chat.turns.length) chat.title = Chats.titleOf(text);
+  chat.turns.push(turn);
+  welcomeScreen.style.display = 'none';
+  messagesContainer.querySelector('.message-row.unanswered')?.remove();
+  removeButton('.act-again');
+  messagesContainer.appendChild(buildTurn(turn));
+  answer();
+}
+
+function needKey() {
+  if (apiKey) return true;
+  openKeyModal();
+  showModalAlert('Add your Gemini API key to start chatting. Your question stays in the box.', 'error');
+  return false;
+}
+
+// Gets the answer to the last question of the open chat
+async function answer() {
+  const mine = chat; // the user can open another chat meanwhile
+  const abort = new AbortController();
+  running = { chat: mine, abort };
   checkInputState();
-  const thisChat = chatId;
+  touch(mine);
 
-  // Render User Message UI
-  const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  appendMessageUI('user', text, timeStr);
-
-  // Update Gemini History Data
-  chatHistory.push({
-    role: 'user',
-    parts: [{ text: text }]
-  });
-
-  // Render AI Loading / Typing Bubble
-  const aiMessageId = 'msg-' + Date.now();
-  appendLoadingBubbleUI(aiMessageId);
-  scrollToBottom();
-
-  const selectedModel = modelSelect.value || FALLBACK_MODELS[0];
-
-  try {
-    const apiResponse = await callGeminiAPI(selectedModel);
-    
-    // Parse response content
-    if (thisChat !== chatId) return;
-    const responseText = apiResponse.fullText;
-    if (!responseText) throw new Error('The model sent an empty reply. Please try again or change the question.');
-
-    // Save response to history
-    chatHistory.push({
-      role: 'model',
-      parts: [{ text: responseText }]
-    });
-
-    // Update AI Bubble with parsed HTML
-    updateMessageUI(aiMessageId, responseText);
-    if (!apiResponse.building) appendSourcesUI(aiMessageId, apiResponse);
-    const site = Site.readSite(responseText);
-    if (site.length) {
-      const row = document.getElementById(aiMessageId);
-      row.classList.add('has-site');
-      row.querySelector('.message-bubble').prepend(buildSitePreview(site, true));
-    }
-  } catch (error) {
-    if (thisChat !== chatId) return;
-    console.error('Gemini API Error:', error);
-    // Take the unanswered question back out, so it is not sent twice, and let the user resend it
-    chatHistory.pop();
-    if (!userInput.value) userInput.value = text;
-    updateMessageUI(aiMessageId, `⚠️ **Error:** ${error.message || 'Failed to fetch response from Gemini API.'}`, true);
-  } finally {
-    isGenerating = false;
-    checkInputState();
-    scrollToBottom();
-  }
-}
-
-// A reply can come in several parts; "thought" parts are not for the user
-function readReply(data) {
-  return (data.candidates?.[0]?.content?.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join('');
-}
-
-// A long website can need more than one answer: ask for the rest when the length limit was reached
-async function readWholeReply(model, body, data) {
-  let text = readReply(data);
-  for (let part = 1; part < 4 && data.candidates?.[0]?.finishReason === 'MAX_TOKENS'; part++) {
-    const response = await postToGemini(model, apiKey, {
-      ...body,
-      contents: [...body.contents, { role: 'model', parts: [{ text }] }, { role: 'user', parts: [{ text: Builder.CONTINUE }] }]
-    });
-    if (!response.ok) break;
-    data = await response.json();
-    text += readReply(data).replace(/^\s*```[^\n`]*\n/, '');
-  }
-  return text;
-}
-
-// Answers about today need today's date and a live search, because the model's own knowledge is older
-function liveRules(canSearch) {
-  const now = new Date().toString();
-  return canSearch
-    ? `Now it is ${now}. Your training data is older than this. For anything that can change (leaders and office holders, elections, news, prices, sports, weather, versions, laws), use Google Search before answering, never memory. Prefer official and recent pages. If sources disagree, say so.`
-    : `Now it is ${now}. Google Search is not available for this answer. If the question is about something that can change, say that you could not check it live and it may be out of date.`;
-}
-
-// Web pages that Gemini used, plus the search suggestions that Google asks apps to show
-function readSources(data) {
-  const meta = data.candidates?.[0]?.groundingMetadata;
-  const links = new Map();
-  for (const chunk of meta?.groundingChunks || []) {
-    const { uri, title } = chunk.web || {};
-    if (/^https?:\/\//i.test(uri || '') && links.size < 6) links.set(uri, title || new URL(uri).hostname);
-  }
-  return { links: [...links], searchHtml: meta?.searchEntryPoint?.renderedContent || '' };
-}
-
-function postToGemini(model, key, body) {
-  // The key goes in a header, not in the address, so it does not end up in logs
-  return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key.trim() },
-    body: JSON.stringify(body)
-  });
-}
-
-// Call Google Gemini REST API Endpoint with automatic fallback
-async function callGeminiAPI(modelName) {
-  const lastAnswer = chatHistory.findLast((turn) => turn.role === 'model')?.parts[0].text;
-  const building = Builder.isBuildRequest(chatHistory.at(-1).parts[0].text, lastAnswer);
-  const fallbackModels = [modelName, ...FALLBACK_MODELS];
-  // Remove duplicates while preserving order
-  const modelsToTry = [...new Set(fallbackModels)];
-
-  let lastError = null;
-  // Every model with Google Search first; without it only when search fails everywhere.
-  // Building a page needs no search.
-  const attempts = (building ? [false] : [true, false]).flatMap((live) => modelsToTry.map((model) => ({ model, live })));
-
-  for (const { model: currentModel, live } of attempts) {
-    const requestBody = {
-      contents: chatHistory,
-      systemInstruction: { parts: [{ text: `${systemPrompt.trim()}\n\n${Builder.CODE_RULES}\n\n${building ? Builder.BUILD_RULES : liveRules(live)}`.trim() }] },
-      generationConfig: { maxOutputTokens: 65536 },
-      ...(live ? { tools: [{ google_search: {} }] } : {})
-    };
-
-    try {
-      const response = await postToGemini(currentModel, apiKey, requestBody);
-
-      if (response.ok) {
-        const data = await response.json();
-        if (!readReply(data)) { lastError = new Error('The model sent an empty reply. Please try again or change the question.'); continue; }
-        return { ...data, live, building, fullText: await readWholeReply(currentModel, requestBody, data) };
-      }
-
-      let errorMsg = `HTTP Error ${response.status}: ${response.statusText}`;
-      try {
-        const errData = await response.json();
-        if (errData.error && errData.error.message) {
-          errorMsg = errData.error.message;
-        }
-      } catch (_e) {
-        // ignore: keep the default value
-      }
-
-      if (response.status === 400 && errorMsg.toLowerCase().includes('key')) {
-        throw new Error('Invalid API Key. Please verify your key in Settings.');
-      } else if (response.status === 429) {
-        // Search can have its own limit, so an answer without it may still work
-        lastError = new Error('Rate limit exceeded. Please wait a few seconds before trying again.');
-        continue;
-      }
-
-      // If model not found, loop to next fallback model
-      if (errorMsg.includes('not found') || response.status === 404) {
-        lastError = new Error(errorMsg);
-        continue;
-      }
-
-      throw new Error(errorMsg);
-    } catch (err) {
-      if (err.message.includes('Invalid API Key')) {
-        throw err;
-      }
-      lastError = err;
-    }
-  }
-
-  throw lastError || new Error('Failed to connect to Gemini API models.');
-}
-
-// Render User or AI Message Element
-function appendMessageUI(role, rawContent, timeStr) {
-  const row = document.createElement('div');
-  row.className = `message-row ${role}`;
-  
-  const icon = role === 'user' ? '<i class="fa-regular fa-user"></i>' : '<i class="fa-solid fa-wand-magic-sparkles"></i>';
-  const parsedContent = role === 'user' ? escapeHTML(rawContent).replace(/\n/g, '<br>') : parseMarkdown(rawContent);
-
-  row.innerHTML = `
-    <div class="avatar">${icon}</div>
-    <div class="message-content-wrapper">
-      <div class="message-bubble">${parsedContent}</div>
-      <div class="message-time">${timeStr}</div>
-    </div>
-  `;
-
-  messagesContainer.appendChild(row);
-}
-
-// Render Loading Dots Indicator
-function appendLoadingBubbleUI(id) {
   const row = document.createElement('div');
   row.className = 'message-row ai';
-  row.id = id;
-
-  row.innerHTML = `
-    <div class="avatar"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
-    <div class="message-content-wrapper">
-      <div class="message-bubble">
-        <div class="typing-dots">
-          <span></span><span></span><span></span>
-        </div>
-      </div>
-    </div>
-  `;
-
+  row.innerHTML = `${AI_AVATAR}
+    <div class="message-content-wrapper"><div class="message-bubble">
+      <div class="typing-dots" role="status" aria-label="Writing an answer"><span></span><span></span><span></span></div>
+    </div></div>`;
+  messagesContainer.setAttribute('aria-busy', 'true');
   messagesContainer.appendChild(row);
+  scrollToBottom();
+
+  let latest = '';
+  let timer = 0;
+  const draw = () => {
+    timer = 0;
+    const follow = nearBottom();
+    row.querySelector('.message-bubble').innerHTML = parseMarkdown(latest);
+    if (follow) scrollToBottom();
+  };
+
+  let newRow;
+  try {
+    const { building, ...reply } = await Gemini.ask({
+      key: apiKey,
+      model: modelSelect.value,
+      persona: systemPrompt,
+      contents: Chats.toContents(mine.turns),
+      signal: abort.signal,
+      onText(text) {
+        latest = text;
+        timer ||= setTimeout(draw, 80); // drawing every small piece would be slow for long pages
+      },
+    });
+    if (mine.deleted) return;
+    const turn = { role: 'model', time: Date.now(), ...reply, ...(building ? { building } : {}) };
+    mine.turns.push(turn);
+    touch(mine);
+    newRow = buildTurn(turn, true);
+  } catch (error) {
+    const stopped = error.name === 'AbortError';
+    if (!stopped) console.error('Gemini API error:', error);
+    newRow = buildUnanswered(stopped ? 'Stopped before an answer came.' : error.message);
+  } finally {
+    clearTimeout(timer);
+    running = null;
+    checkInputState();
+  }
+  if (mine !== chat) return;
+  const follow = nearBottom();
+  messagesContainer.setAttribute('aria-busy', 'false');
+  row.replaceWith(newRow);
+  if (follow) scrollToBottom();
 }
 
-// Update AI Message Bubble after receiving API response
-function updateMessageUI(id, rawContent, isError = false) {
-  const element = document.getElementById(id);
-  if (!element) return;
+// Saves a chat and moves it to the top of the list
+function touch(item) {
+  item.updated = Date.now();
+  saveChat(item);
+  if (item === chat) writeSetting('nexus_open_chat', item.id);
+}
 
-  const bubble = element.querySelector('.message-bubble');
-  const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function tryAgain() {
+  if (running || !needKey()) return;
+  if (chat.turns.at(-1)?.role === 'model') chat.turns.pop();
+  if (chat.turns.at(-1)?.role !== 'user') return;
+  messagesContainer.lastElementChild.remove(); // the old answer or the error
+  answer();
+}
 
-  if (isError) {
-    bubble.style.border = '1px solid rgba(244, 63, 94, 0.4)';
-    bubble.style.background = 'rgba(244, 63, 94, 0.1)';
+const AI_AVATAR = '<div class="avatar"><i class="fa-solid fa-wand-magic-sparkles"></i></div>';
+const USER_AVATAR = '<div class="avatar"><i class="fa-regular fa-user"></i></div>';
+
+function timeText(time) {
+  const date = new Date(time);
+  const day = date.toDateString() === new Date().toDateString() ? '' : `${date.toLocaleDateString([], { day: 'numeric', month: 'short' })}, `;
+  return day + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+// One message. A fresh website opens its preview at once, one from an old chat waits for a click.
+function buildTurn(turn, fresh = false) {
+  const row = document.createElement('div');
+  const isUser = turn.role === 'user';
+  row.className = `message-row ${isUser ? 'user' : 'ai'}`;
+  row.innerHTML = `${isUser ? USER_AVATAR : AI_AVATAR}
+    <div class="message-content-wrapper">
+      <div class="message-bubble">${isUser ? escapeHTML(turn.text).replace(/\n/g, '<br>') : parseMarkdown(turn.text)}</div>
+      <div class="message-time">${timeText(turn.time)}</div>
+    </div>`;
+  if (isUser) return row;
+
+  const bubble = row.querySelector('.message-bubble');
+  if (turn.cut) {
+    const note = document.createElement('p');
+    note.className = 'answer-cut';
+    note.textContent = 'This answer is not complete.';
+    bubble.appendChild(note);
   }
+  if (!turn.building) appendSources(bubble, turn);
+  const site = Site.readSite(turn.text);
+  if (site.length) {
+    row.classList.add('has-site');
+    bubble.prepend(buildSitePreview(site, fresh));
+  }
+  const actions = document.createElement('div');
+  actions.className = 'message-actions';
+  actions.append(
+    actionButton('Copy', 'act-copy', (event) => copyText(turn.text, event.currentTarget)),
+    actionButton('Try again', 'act-again', tryAgain),
+  );
+  row.querySelector('.message-content-wrapper').appendChild(actions);
+  return row;
+}
 
-  bubble.innerHTML = parseMarkdown(rawContent);
-  
-  const timeEl = document.createElement('div');
-  timeEl.className = 'message-time';
-  timeEl.textContent = timeStr;
-  element.querySelector('.message-content-wrapper').appendChild(timeEl);
+function actionButton(label, className, action) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.textContent = label;
+  button.onclick = action;
+  return button;
+}
+
+// Only the last answer can be written again
+function removeButton(selector) {
+  messagesContainer.querySelectorAll(selector).forEach((b) => b.remove());
+}
+
+function buildUnanswered(message) {
+  const row = document.createElement('div');
+  row.className = 'message-row ai unanswered';
+  row.innerHTML = `${AI_AVATAR}<div class="message-content-wrapper"><div class="message-bubble" role="alert"></div><div class="message-actions"></div></div>`;
+  row.querySelector('.message-bubble').textContent = message;
+  row.querySelector('.message-actions').append(actionButton('Try again', '', tryAgain));
+  return row;
 }
 
 // Show where the answer came from, or say that it was not checked on the web
-function appendSourcesUI(id, data) {
-  const bubble = document.getElementById(id)?.querySelector('.message-bubble');
-  if (!bubble) return;
-  const { links, searchHtml } = readSources(data);
+function appendSources(bubble, { live, links = [], searchHtml }) {
   const box = document.createElement('div');
   box.className = 'answer-sources';
-  if (!data.live) {
+  if (!live) {
     box.textContent = 'Not checked on the web. Facts that change may be out of date.';
   } else if (links.length) {
     box.append('Sources: ');
@@ -373,54 +312,113 @@ function appendSourcesUI(id, data) {
   }
 }
 
+async function copyText(text, button) {
+  const label = button.innerHTML;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = 'Copied';
+  } catch (_e) {
+    button.textContent = 'Copy is blocked';
+  }
+  setTimeout(() => { button.innerHTML = label; }, 2000);
+}
+
 // Copy Code Snippet Helper
 function copyCode(btn) {
-  const pre = btn.closest('pre');
-  const code = pre.querySelector('code').textContent; // also when the code is folded
+  copyText(btn.closest('pre').querySelector('code').textContent, btn); // also when the code is folded
+}
 
-  navigator.clipboard.writeText(code).then(() => {
-    btn.innerHTML = '<i class="fa-solid fa-check"></i> Copied!';
-    setTimeout(() => {
-      btn.innerHTML = '<i class="fa-regular fa-copy"></i> Copy';
-    }, 2000);
-  }).catch(err => {
-    console.error('Copy failed:', err);
-  });
+function nearBottom() {
+  return chatMain.scrollHeight - chatMain.scrollTop - chatMain.clientHeight < 120;
 }
 
 function scrollToBottom() {
-  chatMain.scrollTop = chatMain.scrollHeight;
+  // Not smooth: a moving page would look as if the user had scrolled away
+  chatMain.scrollTo({ top: chatMain.scrollHeight, behavior: 'instant' });
 }
 
-// Clear Chat Action
-function clearChat() {
-  if (confirm('Are you sure you want to clear the conversation history?')) {
-    chatHistory = [];
-    chatId++;
-    messagesContainer.innerHTML = '';
-    welcomeScreen.style.display = 'block';
+// --- CHATS ---
+// Shows a chat. An answer that is still being written is stopped; what is there is kept in its own chat.
+function showChat(item) {
+  running?.abort.abort();
+  chat = item;
+  writeSetting('nexus_open_chat', item.turns.length ? item.id : '');
+  messagesContainer.setAttribute('aria-busy', 'false');
+  messagesContainer.replaceChildren(...item.turns.map((turn) => buildTurn(turn)));
+  const last = item.turns.at(-1);
+  messagesContainer.querySelectorAll('.message-row:not(:last-child) .act-again').forEach((b) => b.remove());
+  if (last?.role === 'user') messagesContainer.appendChild(buildUnanswered('This question has no answer yet.'));
+  welcomeScreen.style.display = last ? 'none' : 'block';
+  if (last) scrollToBottom();
+  else chatMain.scrollTop = 0;
+}
+
+function newChat() {
+  chatsDialog.close();
+  showChat(Chats.create());
+  userInput.focus();
+}
+
+function openChats() {
+  drawChatList();
+  chatsDialog.showModal();
+}
+
+function drawChatList() {
+  const chats = Chats.load(browserStorage());
+  document.getElementById('noChats').hidden = chats.length > 0;
+  chatList.replaceChildren(...chats.map((item) => {
+    const li = document.createElement('li');
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'chat-open';
+    if (item.id === chat.id) open.setAttribute('aria-current', 'true');
+    const title = document.createElement('span');
+    title.textContent = item.title;
+    const time = document.createElement('small');
+    time.textContent = timeText(item.updated);
+    open.append(title, time);
+    open.onclick = () => {
+      chatsDialog.close();
+      if (item.id !== chat.id) showChat(item);
+    };
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn-icon';
+    del.setAttribute('aria-label', `Delete chat: ${item.title}`);
+    del.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
+    del.onclick = () => deleteChat(item);
+    li.append(open, del);
+    return li;
+  }));
+}
+
+function closeOnBackdrop(event) {
+  if (event.target === chatsDialog) chatsDialog.close();
+}
+
+function deleteChat(item) {
+  if (!confirm(`Delete the chat "${item.title}"?`)) return;
+  if (item.id === chat.id) {
+    chat.deleted = true; // a late answer must not bring it back
+    showChat(Chats.create());
   }
+  Chats.remove(browserStorage(), item.id);
+  drawChatList();
 }
 
-// Export Chat History Action
+// Saves the open chat as a text file
 function exportChat() {
-  if (chatHistory.length === 0) {
-    alert('No conversation to export yet.');
+  if (!chat.turns.length) {
+    alert('There is no conversation to download yet.');
     return;
   }
-
-  const exportData = chatHistory.map(msg => ({
-    role: msg.role === 'user' ? 'User' : 'Nexus AI',
-    content: msg.parts[0].text
-  }));
-
-  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(exportData, null, 2));
-  const downloadAnchor = document.createElement('a');
-  downloadAnchor.setAttribute("href", dataStr);
-  downloadAnchor.setAttribute("download", `nexus-chat-${new Date().toISOString().slice(0,10)}.json`);
-  document.body.appendChild(downloadAnchor);
-  downloadAnchor.click();
-  downloadAnchor.remove();
+  const url = URL.createObjectURL(new Blob([Chats.toMarkdown(chat)], { type: 'text/markdown' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `nexus-chat-${new Date().toISOString().slice(0, 10)}.md`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 // Modal Handlers
@@ -433,7 +431,7 @@ function openKeyModal() {
 function removeApiKey() {
   apiKey = '';
   apiKeyInput.value = '';
-  localStorage.removeItem('nexus_gemini_api_key');
+  writeSetting('nexus_gemini_api_key', '');
   updateKeyStatusUI();
   showModalAlert('API key removed from this browser.', 'success');
 }
@@ -463,28 +461,20 @@ function hideModalAlert() {
   modalAlert.className = 'modal-alert hidden';
 }
 
-// Save API Key & System Prompt
+// Save API key and instructions. The instructions can be saved before there is a key.
 function saveApiKey() {
-  const newKey = apiKeyInput.value.trim();
-  const newPrompt = systemPromptInput.value.trim();
-
-  if (!newKey) {
-    showModalAlert('Please enter a valid API key.', 'error');
+  apiKey = apiKeyInput.value.trim() || apiKey;
+  systemPrompt = systemPromptInput.value.trim();
+  apiKeyInput.value = apiKey;
+  writeSetting('nexus_gemini_api_key', apiKey);
+  writeSetting('nexus_gemini_system_prompt', systemPrompt);
+  updateKeyStatusUI();
+  if (!apiKey) {
+    showModalAlert('Instructions saved. Add a key to start chatting.', 'success');
     return;
   }
-
-  apiKey = newKey;
-  systemPrompt = newPrompt;
-
-  localStorage.setItem('nexus_gemini_api_key', apiKey);
-  localStorage.setItem('nexus_gemini_system_prompt', systemPrompt);
-
-  updateKeyStatusUI();
-  showModalAlert('Settings saved successfully!', 'success');
-
-  setTimeout(() => {
-    closeKeyModal();
-  }, 1000);
+  showModalAlert('Settings saved.', 'success');
+  setTimeout(closeKeyModal, 800);
 }
 
 document.addEventListener('keydown', (event) => {
@@ -493,39 +483,15 @@ document.addEventListener('keydown', (event) => {
 
 // Test Connection Action in Modal
 async function testApiKeyConnection() {
-  const testKey = apiKeyInput.value.trim();
-  if (!testKey) {
+  const key = apiKeyInput.value.trim();
+  if (!key) {
     showModalAlert('Please enter an API key to test.', 'error');
     return;
   }
-
-  showModalAlert('Testing API key connection...', 'success');
-
-  const modelsToTest = [modelSelect.value || FALLBACK_MODELS[0], ...FALLBACK_MODELS];
-  const uniqueModels = [...new Set(modelsToTest)];
-
-  let success = false;
-  let lastErrMsg = '';
-
-  for (const model of uniqueModels) {
-    try {
-      const res = await postToGemini(model, testKey, { contents: [{ role: 'user', parts: [{ text: 'Hello' }] }] });
-
-      if (res.ok) {
-        showModalAlert(`Connection successful! Connected to ${model}.`, 'success');
-        success = true;
-        break;
-      } else {
-        const err = await res.json().catch(() => ({}));
-        lastErrMsg = err.error?.message || `HTTP ${res.status}`;
-        if (res.status !== 404 && !lastErrMsg.includes('not found')) break;
-      }
-    } catch (err) {
-      lastErrMsg = err.message;
-    }
-  }
-
-  if (!success) {
-    showModalAlert(`Error: ${lastErrMsg}`, 'error');
+  showModalAlert('Testing the key...', 'success');
+  try {
+    showModalAlert(`The key works. Connected to ${await Gemini.testKey(key, modelSelect.value)}.`, 'success');
+  } catch (error) {
+    showModalAlert(`Error: ${error.message}`, 'error');
   }
 }
