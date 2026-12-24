@@ -27,9 +27,10 @@ sequenceDiagram
     User->>UI: Type message & press Send
     UI->>UI: Append User Bubble & show Typing Indicator
     UI->>Storage: Retrieve API Key & System Prompt
-    UI->>Gemini: POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={API_KEY}
-    Gemini-->>UI: JSON Response (candidates[0].content.parts[0].text)
-    UI->>UI: Parse Markdown & Render AI Message Bubble
+    UI->>Gemini: POST https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent (key in a header)
+    Gemini-->>UI: The answer in small pieces (server-sent events)
+    UI->>UI: Turn the Markdown into safe HTML while it arrives
+    UI->>Storage: Save the conversation (nexus_chats)
 ```
 
 ---
@@ -38,20 +39,21 @@ sequenceDiagram
 
 ### A. API Key Security & Storage (`app.js`)
 - The API key is entered via a modal and saved in browser `localStorage`.
-- No server or proxy is needed, meaning zero sensitive data is transmitted to third parties.
+- There is no server of our own. The key and the messages go only from the browser to Google.
 
-### B. Gemini API Payload (`app.js`)
-- When the user sends a message, `app.js` constructs a standardized JSON payload:
+### B. Gemini API Payload (`gemini.js`)
+- When the user sends a message, `gemini.js` constructs a standardized JSON payload:
 ```javascript
 const requestBody = {
-  contents: chatHistory, // [{ role: 'user'|'model', parts: [{ text: '...' }] }]
+  contents, // [{ role: 'user'|'model', parts: [{ text: '...' }] }]
   systemInstruction: { parts: [{ text: systemPrompt }] }
 };
 ```
 - A simple `fetch()` request is sent to:
-  `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${apiKey}`
+  `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`
+- The key goes in the `x-goog-api-key` header, so it does not end up in addresses or logs.
 
-### C. Markdown & Code Highlighting (`app.js` & `style.css`)
+### C. Markdown & Code Formatting (`markdown.js` & `style.css`)
 - AI responses are formatted on the fly using regular expressions to detect code blocks (```` ```lang ````), bold text (`**`), lists (`-`), and inline code (`` ` ``).
 - Code snippets are automatically wrapped in a styled header container complete with a **Copy Code** button.
 
@@ -66,13 +68,15 @@ const requestBody = {
    - Show how the modal lets you input your Google Gemini API Key and test connection with the **Test Key** button.
 3. **Send a Query**:
    - Click one of the starter cards (e.g., *"Explain quantum computing in simple terms"*).
-   - Point out the typing indicator animation while waiting for response.
+   - Point out that the answer appears while it is written, and that the stop button ends it.
    - Show the formatted markdown output.
 4. **Code Copying**:
    - Ask a coding question like *"Write a JS function to sum an array"*.
    - Click the **Copy** button on the code block to show clipboard integration.
 5. **Export Chat**:
-   - Click the download icon in the header to export the full conversation as a `.json` transcript.
+   - Click the download icon in the header to download the conversation as a Markdown file.
+6. **Saved Chats**:
+   - Reload the page: the conversation is still there. Open the clock icon to see older chats.
 
 ---
 

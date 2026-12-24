@@ -21,8 +21,9 @@ Nexus AI is a sleek, responsive, modern AI Chatbot web application powered by th
   - Clean markdown rendering (bold, lists, headings).
   - Code block formatting with single-click **Copy Code** button.
 - 💾 **Chat Management**:
-  - Export chat transcript as a structured `.json` file.
-  - One-click clear conversation history.
+  - Conversations are saved in the browser: open an old chat, start a new one, or delete one.
+  - Answers appear while they are written, and can be stopped, copied or written again.
+  - Download a chat as a Markdown file.
 - 🔌 **Built-in API Key Tester**: Test connection directly from the modal UI before starting a chat session.
 
 ---
@@ -59,7 +60,12 @@ Then open `http://localhost:3000` in your browser.
 simple-api-chatbot/
 ├── index.html            # Main UI HTML layout & modals
 ├── style.css             # Design system, HSL theme tokens & glassmorphism
-├── app.js                # Core app logic, REST API fetcher & markdown parser
+├── app.js                # Page logic: messages, chats, settings
+├── gemini.js             # Gemini API: streaming, other models, sources
+├── chats.js              # Saved conversations
+├── markdown.js           # Turns replies into safe HTML
+├── builder.js, site.js, preview.js  # Website building and live preview
+├── app_test.js           # Tests (deno test -A)
 ├── README.md             # Documentation & quick start guide
 ├── PRESENTATION_GUIDE.md # 3-minute explanation cheat sheet for session
 └── .gitignore            # Excluded files for git

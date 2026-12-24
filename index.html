@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
 
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
 </head>
 <body>
 
@@ -55,13 +55,16 @@
         </div>
 
         <!-- Utility Buttons -->
-        <button class="btn-icon" id="clearBtn" title="Clear Conversation" onclick="clearChat()">
-          <i class="fa-solid fa-trash-can"></i>
+        <button class="btn-icon" id="chatsBtn" title="Your chats" aria-label="Your chats" onclick="openChats()">
+          <i class="fa-solid fa-clock-rotate-left"></i>
         </button>
-        <button class="btn-icon" id="exportBtn" title="Export Chat Log" onclick="exportChat()">
+        <button class="btn-icon" id="newBtn" title="New chat" aria-label="New chat" onclick="newChat()">
+          <i class="fa-solid fa-plus"></i>
+        </button>
+        <button class="btn-icon" id="exportBtn" title="Download this chat" aria-label="Download this chat" onclick="exportChat()">
           <i class="fa-solid fa-download"></i>
         </button>
-        <button class="btn-icon" id="settingsBtn" title="API Settings" onclick="openKeyModal()">
+        <button class="btn-icon" id="settingsBtn" title="Settings" aria-label="Settings" onclick="openKeyModal()">
           <i class="fa-solid fa-gear"></i>
         </button>
       </div>
@@ -107,7 +110,7 @@
       </div>
 
       <!-- Active Message Stream Container -->
-      <div class="messages-container" id="messagesContainer"></div>
+      <div class="messages-container" id="messagesContainer" role="log"></div>
 
     </main>
 
@@ -116,12 +119,12 @@
       <div class="input-wrapper">
         <textarea 
           id="userInput" 
-          placeholder="Ask Nexus AI anything..." title="Enter sends, Shift+Enter starts a new line"
+          aria-label="Your question" placeholder="Ask Nexus AI anything..." title="Enter sends, Shift+Enter starts a new line"
           rows="1"
           onkeydown="handleKeyDown(event)"
           oninput="autoResizeTextarea(this)"
         ></textarea>
-        <button id="sendBtn" class="send-btn" onclick="sendMessage()" disabled title="Send Message">
+        <button id="sendBtn" class="send-btn" onclick="sendOrStop()" disabled title="Send message" aria-label="Send message">
           <i class="fa-solid fa-arrow-up"></i>
         </button>
       </div>
@@ -133,6 +136,18 @@
 
   </div>
 
+  <!-- Saved chats -->
+  <dialog class="chats-dialog" id="chatsDialog" aria-labelledby="chatsTitle" onclick="closeOnBackdrop(event)">
+    <div class="chats-head">
+      <h2 id="chatsTitle">Your chats</h2>
+      <button class="modal-close" aria-label="Close" onclick="chatsDialog.close()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <button class="btn-primary" onclick="newChat()"><i class="fa-solid fa-plus"></i> New chat</button>
+    <p id="noChats">No chats yet. Ask something and it is kept here.</p>
+    <ul id="chatList"></ul>
+    <p class="chats-note">Chats are kept only in this browser. When its storage is full, the oldest ones are removed.</p>
+  </dialog>
+
   <!-- API Key & Settings Modal -->
   <div class="modal-overlay" id="keyModal">
     <div class="modal-card">
@@ -141,7 +156,7 @@
           <i class="fa-solid fa-key"></i>
           <h3>API Settings</h3>
         </div>
-        <button class="modal-close" onclick="closeKeyModal()"><i class="fa-solid fa-xmark"></i></button>
+        <button class="modal-close" aria-label="Close" onclick="closeKeyModal()"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
       <div class="modal-body">
@@ -200,6 +215,8 @@
   <script src="builder.js?v=1"></script>
   <script src="preview.js?v=1"></script>
   <script src="markdown.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="chats.js?v=1"></script>
+  <script src="gemini.js?v=1"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
